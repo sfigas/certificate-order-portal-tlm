@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Certificate Pool Portal</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">◈</div>Certificate Pool Portal</div>
+  <nav class="nav">
+    <button data-page="order" class="active">Order a pool</button>
+    <button data-page="pools">Pools</button>
+    <button data-page="import">Import &amp; recover</button>
+    <button data-page="reference">API reference</button>
+    <button data-page="settings">Settings</button>
+  </nav>
+  <div class="conn" id="conn"></div>
+</header>
+
+<main>
+  <!-- ======================================================= ORDER -->
+  <section class="page active" id="page-order">
+    <div class="page-head">
+      <div>
+        <h1>Order a certificate pool</h1>
+        <p>A pool is a DNS namespace delegated to an owner. After the order, the owner's servers request
+          certificates for that namespace on their own, by REST API or ACME. Anything outside the namespace is refused by TLM.</p>
+      </div>
+    </div>
+    <div class="order-grid">
+      <div>
+        <div class="card">
+          <h2><span class="num">1</span>Pool details</h2>
+          <p class="lead">Who owns the pool and who pays for it.</p>
+          <div class="fields">
+            <div class="field">
+              <label for="o-pool">Pool name</label>
+              <input type="text" id="o-pool" placeholder="e.g. webshop" autocomplete="off">
+              <div class="hint">Lowercase letters, digits and hyphens. Becomes <code id="o-pool-prefix">POOL-…</code></div>
+            </div>
+            <div class="field">
+              <label for="o-cc">Cost center</label>
+              <select id="o-cc"></select>
+            </div>
+            <div class="field">
+              <label for="o-owner">Owner</label>
+              <select id="o-owner"></select>
+              <input type="email" id="o-owner-email" placeholder="owner@example.com" class="mt-s" style="display:none">
+            </div>
+          </div>
+          <div class="sub-title">Tags <span class="faint" style="text-transform:none;letter-spacing:0;font-weight:500">(optional: key and value, e.g. env = prod; stored on the pool's profiles and copied onto every certificate)</span></div>
+          <div class="ns-list" id="o-tags"></div>
+          <button class="add-link" id="o-add-tag">+ Add tag</button>
+        </div>
+
+        <div class="card">
+          <h2><span class="num">2</span>Namespace</h2>
+          <p class="lead">The DNS names and IP addresses certificates in this pool may contain. Must not overlap with any other pool.</p>
+          <div class="sub-title">DNS names</div>
+          <div class="ns-list" id="o-dns"></div>
+          <button class="add-link" id="o-add-dns">+ Add DNS name</button>
+          <div class="sub-title">IP addresses <span class="faint" style="text-transform:none;letter-spacing:0;font-weight:500">(optional: single IP, CIDR or range a.b.c.d-e.f.g.h)</span></div>
+          <div class="ns-list" id="o-ips"></div>
+          <button class="add-link" id="o-add-ip">+ Add IP address or range</button>
+        </div>
+
+        <div class="card">
+          <h2><span class="num">3</span>Enrollment</h2>
+          <p class="lead">How the owner's servers will get certificates. One TLM profile is created per method.</p>
+          <div class="choices" id="o-methods"></div>
+          <div class="fields mt" id="o-refs"></div>
+          <div class="fields mt">
+            <div class="field">
+              <label for="o-bu">Business unit</label>
+              <select id="o-bu"></select>
+              <div class="hint" id="o-bu-hint"></div>
+            </div>
+          </div>
+          <label class="check-line mt" id="o-svc-wrap">
+            <input type="checkbox" id="o-svc">
+            <div><b>Create an API key for the pool</b>
+              <span>A service user whose key the owner's REST clients use. Shown once after the order.</span></div>
+          </label>
+        </div>
+      </div>
+
+      <div class="sticky">
+        <div class="card summary">
+          <h2><span class="num">4</span>Check and create</h2>
+          <p class="lead">The order is checked against every existing profile before anything is created.</p>
+          <dl id="o-summary"></dl>
+          <div class="mt" id="o-check-result"></div>
+          <div class="row mt">
+            <button class="btn ghost" id="o-check" style="flex:1">Check availability</button>
+            <button class="btn primary" id="o-create" style="flex:1" disabled>Create pool</button>
+          </div>
+          <div id="o-create-result"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= POOLS -->
+  <section class="page" id="page-pools">
+    <div id="pools-list">
+      <div class="page-head">
+        <div>
+          <h1>Pools</h1>
+          <p>Read live from TLM: every profile tagged <code>pool:&lt;name&gt;</code>. The portal keeps no database of its own.</p>
+        </div>
+        <div class="row">
+          <span class="stats" id="pools-stats"></span>
+          <button class="btn ghost sm" id="pools-reset" style="display:none" title="Restore the mock demo data">Reset demo data</button>
+          <button class="btn ghost sm" id="pools-refresh">Refresh</button>
+        </div>
+      </div>
+      <div class="card find-card">
+        <h2>Find a certificate</h2>
+        <p class="lead">Which pool, system, profile, cost center and owner does a certificate belong to? Search by DNS name or serial number.</p>
+        <div class="row"><input type="text" id="find-q" placeholder="www.shop.example.com or 469A7343…" autocomplete="off" style="flex:1">
+          <button class="btn primary" id="find-go">Find</button></div>
+        <div id="find-result"></div>
+      </div>
+      <div class="pool-grid mt" id="pools-grid"></div>
+    </div>
+    <div id="pool-detail" style="display:none"></div>
+  </section>
+
+  <!-- ======================================================= IMPORT + RECOVER -->
+  <section class="page" id="page-import">
+    <div class="page-head">
+      <div>
+        <h1>Import &amp; recover</h1>
+        <p>Bring certificates from your old PKI into TLM, S/MIME and TLS. With the private key, TLM escrows the key
+          and you can recover it later, for example when a user needs to decrypt old e-mail on a new device.</p>
+      </div>
+    </div>
+    <div class="order-grid">
+      <div>
+        <div class="card">
+          <h2><span class="num">1</span>Certificate</h2>
+          <p class="lead">What do you import, and where does it come from?</p>
+          <div class="choices" id="im-kind">
+            <label class="choice on"><input type="radio" name="im-kind" value="smime" checked>
+              <b>S/MIME</b><span>A user's e-mail certificate: signing and encryption.</span></label>
+            <label class="choice"><input type="radio" name="im-kind" value="tls">
+              <b>TLS</b><span>A server certificate, e.g. for a web or mail server.</span></label>
+          </div>
+          <div class="fields mt">
+            <div class="field">
+              <label for="im-source">Source</label>
+              <select id="im-source">
+                <option value="demo">Create a demo certificate from the old PKI</option>
+                <option value="upload">Upload a file (.p12 / .pfx / .pem / .cer)</option>
+              </select>
+              <div class="hint" id="im-source-hint"></div>
+            </div>
+            <div class="field">
+              <label for="im-bu">Business unit</label>
+              <select id="im-bu"></select>
+              <div class="hint">Imported certificates sit on a discovery seat in this business unit, without a profile.</div>
+            </div>
+          </div>
+          <div class="fields mt" id="im-demo">
+            <div class="field">
+              <label for="im-ident" id="im-ident-label">E-mail address</label>
+              <input type="text" id="im-ident" autocomplete="off">
+            </div>
+            <div class="field" id="im-name-wrap">
+              <label for="im-name">Name</label>
+              <input type="text" id="im-name" placeholder="e.g. Anna Berger" autocomplete="off">
+            </div>
+          </div>
+          <div class="fields mt" id="im-upload" style="display:none">
+            <div class="field">
+              <label for="im-file">File</label>
+              <input type="file" id="im-file" accept=".p12,.pfx,.pem,.crt,.cer,.der">
+              <div class="hint">PKCS#12 with key → TLM escrows the key. Certificate only → no recovery.</div>
+            </div>
+            <div class="field">
+              <label for="im-pw">File password</label>
+              <div class="secret"><input type="password" id="im-pw" autocomplete="new-password" placeholder="PKCS#12 password">
+                <button class="eye" type="button" title="Show/hide">👁</button></div>
+              <div class="hint">Used only to open the file. The portal re-packs it with a one-time password for the import.</div>
+            </div>
+          </div>
+          <div class="fields mt">
+            <div class="field">
+              <label for="im-notes">Notes in TLM <span class="faint">(optional)</span></label>
+              <input type="text" id="im-notes" placeholder="e.g. migrated from the old PKI, batch 1" autocomplete="off">
+            </div>
+          </div>
+          <div class="row mt">
+            <button class="btn primary" id="im-go">Import into TLM</button>
+          </div>
+          <div id="im-result"></div>
+        </div>
+      </div>
+
+      <div class="sticky">
+        <div class="card">
+          <h2><span class="num">2</span>Recover a private key</h2>
+          <p class="lead">TLM returns the escrowed key with the certificate as a new PKCS#12, protected by a one-time password.</p>
+          <div class="field">
+            <label for="rc-serial">Serial number</label>
+            <input type="text" id="rc-serial" placeholder="serial number (hex)" autocomplete="off" class="mono">
+          </div>
+          <div class="row mt"><button class="btn primary block" id="rc-go">Recover key</button></div>
+          <div id="rc-result"></div>
+        </div>
+        <div class="card">
+          <h2>Who can recover</h2>
+          <ul class="plain small">
+            <li><b>Administrators</b>: this call, or the TLM console. The API user needs the permission to recover escrowed keys.</li>
+            <li><b>The user</b>: in the authenticated self-service portal, when the SAML login e-mail (NameID) equals the e-mail in the certificate.</li>
+            <li><b>Imported certificates</b> have no profile, so no dual-admin approval: the key comes back directly.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mt">
+      <div class="row" style="justify-content:space-between">
+        <div><h2 style="margin:0">Imported certificates</h2>
+          <p class="lead" style="margin:2px 0 0">Discovery seats in the selected business unit, newest first. Certificates found by sensors appear here too.</p></div>
+        <div class="row"><span class="stats" id="im-stats"></span><button class="btn ghost sm" id="im-refresh">Refresh</button></div>
+      </div>
+      <div id="im-list" class="mt-s"></div>
+    </div>
+  </section>
+
+  <!-- ======================================================= API REFERENCE -->
+  <section class="page" id="page-reference">
+    <div class="page-head">
+      <div>
+        <h1>API reference</h1>
+        <p>Every TLM REST call this portal makes, in the order of the user stories, with an example request and
+          response. Nothing on this page is sent to TLM: the examples use placeholder IDs.</p>
+      </div>
+    </div>
+    <div class="ref-bar">
+      <div class="chips" id="ref-filter"></div>
+      <input type="text" id="ref-search" placeholder="Search calls, paths, fields…" autocomplete="off">
+      <button class="btn ghost sm" id="ref-expand">Expand all</button>
+    </div>
+    <div class="ref-legend small muted">
+      <span class="chip ok">tested live</span> run on a real TLM tenant ·
+      <span class="chip">public spec</span> in the public API spec, not yet run live ·
+      <span class="chip warn">console endpoint</span> used by the TLM console itself, not public API, may change
+    </div>
+    <div id="ref-list"></div>
+  </section>
+
+  <!-- ======================================================= SETTINGS -->
+  <section class="page" id="page-settings">
+    <div class="page-head">
+      <div>
+        <h1>Settings</h1>
+        <p>Connections to TLM. Click a tile to make it active. The mock connection runs a simulated TLM inside this
+          container; live connections use your TLM tenant. API keys stay on the server and are never shown again.</p>
+      </div>
+    </div>
+    <div class="tiles" id="set-tiles"></div>
+    <div class="card" id="set-editor" style="display:none"></div>
+  </section>
+</main>
+
+<!-- ======================================================= API CONSOLE -->
+<section class="console" id="console">
+  <div class="grip" id="console-grip"></div>
+  <div class="console-bar">
+    <b>API console</b><span class="count" id="c-count">0</span>
+    <span class="faint small" id="c-hint">Every TLM REST call the portal makes appears here.</span>
+    <span class="sp"></span>
+    <button class="cbtn" id="c-clear">Clear</button>
+    <button class="cbtn" id="c-toggle">Hide ▾</button>
+  </div>
+  <div class="console-body">
+    <div class="calls" id="c-calls"></div>
+    <div class="detail" id="c-detail"><div class="empty-c">Select a call to see the request and the response.</div></div>
+  </div>
+</section>
+
+<div class="toast" id="toast"></div>
+<script src="/static/api_reference.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
